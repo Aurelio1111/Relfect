@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070D14">
+<meta name="color-scheme" content="dark">
+<title>每日复盘</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* Layout: one dark column. Header with the question and two anchor tabs, then the "what are we building" text card,
+   then Daily Reflection (run distance + what I learned). A modal covers the page when the Saturday 23:30 reminder is due.
+   System fonts only: Google Fonts is slow or blocked on some networks, and the page has to open offline. */
+:root {
+  --bg: #070D14;
+  --surface: #0F1A25;
+  --surface-2: #162532;
+  --line: #213545;
+  --fg: #EAF1F5;
+  --muted: #8CA2B0;
+  --accent: #8FD6DE;
+  --accent-ink: #06222A;
+  --crit: #FF8A80;
+  --scrim: rgba(3, 8, 13, .72);
+  --grid: rgba(143, 214, 222, .045);
+  --glow: rgba(64, 96, 210, .24);
+  --font-body: system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { background-color: var(--bg); }
+body {
+  margin: 0;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(900px 420px at 88% -6%, var(--glow), transparent 70%),
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: auto, 48px 48px, 48px 48px;
+  color: var(--fg);
+  font: 16px/1.6 var(--font-body);
+  padding-top: calc(32px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.page { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 40px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.top { display: flex; flex-direction: column; gap: 10px; }
+.date { margin: 0; color: var(--muted); font-size: 15px; letter-spacing: .02em; }
+h1 { margin: 0; font-size: clamp(30px, 7vw, 46px); font-weight: 800; line-height: 1.15; letter-spacing: -.01em; text-wrap: balance; }
+.tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.tab {
+  display: inline-block; padding: 7px 18px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--muted); text-decoration: none; font-size: 15px;
+}
+.tab:hover { color: var(--fg); border-color: var(--muted); }
+
+.notice { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--surface-2); color: var(--muted); font-size: 14px; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+.card h3 { margin: 0 0 12px; font-size: 18px; }
+textarea, input[type="text"], input[type="email"], input[type="password"] {
+  width: 100%; font: inherit; font-size: 16px; color: var(--fg);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+}
+textarea { display: block; min-height: 150px; resize: vertical; line-height: 1.65; }
+textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
+
+.sec-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; margin-bottom: 14px; }
+.sec-head h2 { margin: 0; font-size: clamp(26px, 5.5vw, 36px); font-weight: 800; line-height: 1.2; }
+.sec-head h2 em { font-style: normal; color: var(--accent); }
+.status { margin: 0; min-height: 1.4em; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.status.err { color: var(--crit); }
+.status.below { margin-top: 8px; text-align: right; }
+
+.run { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; color: var(--muted); }
+.run input { width: 120px; }
+
+.remind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 16px 0 0; color: var(--muted); font-size: 14px; }
+.link {
+  font: inherit; font-size: 14px; padding: 8px 0; border: 0; background: none; color: var(--accent);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.backup { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 16px; }
+.backup input[type="file"] { display: none; }
+.backup .grow { flex-basis: 100%; }
+.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.field label { font-size: 13px; color: var(--muted); }
+.formmsg { margin: 0 0 14px; min-height: 1.4em; font-size: 14px; color: var(--crit); }
+.btn:disabled { opacity: .6; cursor: default; }
+
+.btn {
+  font: inherit; font-weight: 600; min-height: 46px; padding: 10px 24px; border: 0; border-radius: 10px;
+  background: var(--accent); color: var(--accent-ink); cursor: pointer;
+}
+.btn:hover { filter: brightness(1.07); }
+.btn.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+.btn.ghost:hover { border-color: var(--muted); filter: none; }
+
+.scrim {
+  position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: var(--scrim);
+}
+.scrim[hidden] { display: none; }
+.dialog {
+  width: 100%; max-width: 440px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+  padding: 28px 24px 24px; box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
+}
+.eyebrow { margin: 0 0 8px; color: var(--accent); font-size: 13px; font-weight: 600; letter-spacing: .08em; }
+.dialog h2 { margin: 0 0 8px; font-size: 30px; font-weight: 800; line-height: 1.2; }
+.dialog p.body { margin: 0 0 22px; color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .scrim:not([hidden]) { animation: fade .18s ease-out; }
+  .scrim:not([hidden]) .dialog { animation: rise .22s ease-out; }
+  .btn, .tab { transition: background-color .15s, border-color .15s, color .15s; }
+  @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes rise { from { transform: translateY(10px) } to { transform: none } }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <p class="date" id="date"></p>
+    <h1 id="h-plan">我们要构建什么？</h1>
+    <nav class="tabs" aria-label="页面分区">
+      <a class="tab" href="#plan" data-to="plan">计划</a>
+      <a class="tab" href="#reflect" data-to="reflect">每日复盘</a>
+    </nav>
+  </header>
+
+  <p class="notice" id="notice" role="status" hidden></p>
+
+  <section id="plan" aria-labelledby="h-plan">
+    <div class="card">
+      <textarea id="planText" aria-labelledby="h-plan" placeholder="写下我们要构建的东西：目标、想法、下一步……"></textarea>
+    </div>
+    <p class="status below" id="planStatus" aria-live="polite"></p>
+  </section>
+
+  <section id="reflect" aria-labelledby="h-reflect">
+    <div class="sec-head">
+      <h2 id="h-reflect">Daily <em>Reflection</em></h2>
+      <p class="status" id="dayStatus" aria-live="polite"></p>
+    </div>
+    <div class="run">
+      <label for="km">今日跑步</label>
+      <input id="km" type="text" inputmode="decimal" maxlength="6" placeholder="—" autocomplete="off">
+      <span>km</span>
+    </div>
+    <div class="card">
+      <h3 id="h-learned">今日学到了什么</h3>
+      <textarea id="learned" aria-labelledby="h-learned" placeholder="今天真正搞懂的一件事、踩过的坑、或者一句给自己的总结……"></textarea>
+    </div>
+    <p class="remind">
+      <span id="next"></span>
+      <button class="link" type="button" id="preview">预览提醒弹窗</button>
+    </p>
+  </section>
+
+  <div class="backup">
+    <span class="grow" id="acctText">内容只保存在这台设备上。登录后，电脑和手机会同步。</span>
+    <button class="link" type="button" id="loginBtn">登录 / 注册</button>
+    <button class="link" type="button" id="syncBtn" hidden>立即同步</button>
+    <button class="link" type="button" id="logoutBtn" hidden>退出登录</button>
+    <button class="link" type="button" id="export">导出备份</button>
+    <button class="link" type="button" id="importBtn">导入备份</button>
+    <input type="file" id="importFile" accept="application/json,.json" aria-label="选择备份文件">
+  </div>
+</div>
+
+<div class="scrim" id="modal" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="mTitle" aria-describedby="mText">
+    <p class="eyebrow" id="mEyebrow"></p>
+    <h2 id="mTitle">It's time to reflect</h2>
+    <p class="body" id="mText">这一周的复盘时间到了。花几分钟，写下这周学到了什么。</p>
+    <div class="actions">
+      <button class="btn" type="button" id="mGo">开始复盘</button>
+      <button class="btn ghost" type="button" id="mLater">稍后</button>
+    </div>
+  </div>
+</div>
+
+<div class="scrim" id="auth" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="aTitle">
+    <h2 id="aTitle">登录同步</h2>
+    <p class="body">电脑和手机用同一个邮箱登录，内容就会同步。第一次使用请点"注册"。</p>
+    <form id="authForm" novalidate>
+      <div class="field">
+        <label for="authEmail">邮箱</label>
+        <input id="authEmail" type="email" autocomplete="email" inputmode="email">
+      </div>
+      <div class="field">
+        <label for="authPass">密码（至少 6 位）</label>
+        <input id="authPass" type="password" autocomplete="current-password">
+      </div>
+      <p class="formmsg" id="authMsg" role="alert"></p>
+      <div class="actions">
+        <button class="btn" type="submit" id="authLogin">登录</button>
+        <button class="btn ghost" type="button" id="authSignup">注册</button>
+        <button class="btn ghost" type="button" id="authCancel">取消</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const WK = ['日', '一', '二', '三', '四', '五', '六'];
+  const KEY = 'reflect-docs-v1';
+  const SB_URL = 'https://awnsrhjovpwjtglzmfku.supabase.co';
+  const SB_KEY = 'sb_publishable_NO92__o5WelHwY_pY7O4Sw_hagn4I6I';
+  const SESSION_KEY = 'reflect-session-v1';
+  const ID_OK = /^(plan|meta|day-\d{4}-\d{2}-\d{2})$/;
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, '0');
+  const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+  // The most recent Saturday 23:30 that is not in the future.
+  function lastDue(now) {
+    const d = new Date(now);
+    d.setHours(23, 30, 0, 0);
+    d.setDate(d.getDate() - ((d.getDay() - 6 + 7) % 7));
+    if (d > now) d.setDate(d.getDate() - 7);
+    return d;
+  }
+
+  let docs = {};
+  let currentDay = iso(new Date());
+  let dismissed = '';
+  let modalState = null;
+  let flashTimer = 0;
+
+  function setNotice(t) { const n = $('notice'); n.textContent = t; n.hidden = !t; }
+  function flash(t) { setNotice(t); clearTimeout(flashTimer); flashTimer = setTimeout(() => setNotice(''), 4500); }
+
+  // ---- storage (this device). To sync across devices later, only these three functions need to change. ----
+  function loadDocs() {
+    try {
+      const v = JSON.parse(localStorage.getItem(KEY) || '{}');
+      return isObj(v) ? v : {};
+    } catch (e) { return {}; }
+  }
+  function writeDocs() {
+    localStorage.setItem(KEY, JSON.stringify(docs));
+  }
+  async function setDoc(id, data) {
+    docs[id] = data;
+    writeDocs();
+    scheduleSync();
+  }
+
+  function setStatus(id, state) {
+    const el = $(id);
+    el.classList.toggle('err', state === 'error');
+    if (state === 'error') el.textContent = '没有保存成功，再改一下会重试';
+    else if (state === 'saved') { const n = new Date(); el.textContent = `已保存 ${pad(n.getHours())}:${pad(n.getMinutes())}`; }
+    else el.textContent = '';
+  }
+
+  function makeSaver(statusId, idFn, buildFn) {
+    let timer = 0;
+    async function run() {
+      try {
+        await setDoc(idFn(), buildFn());
+        setStatus(statusId, 'saved');
+      } catch (e) {
+        setStatus(statusId, 'error');
+      }
+    }
+    return {
+      schedule() { clearTimeout(timer); timer = setTimeout(() => { timer = 0; run(); }, 600); },
+      flush() { if (timer) { clearTimeout(timer); timer = 0; run(); } }
+    };
+  }
+
+  const planSaver = makeSaver('planStatus', () => 'plan',
+    () => ({ text: $('planText').value, updatedAt: Date.now() }));
+  const daySaver = makeSaver('dayStatus', () => 'day-' + currentDay,
+    () => ({ day: currentDay, km: $('km').value, learned: $('learned').value, updatedAt: Date.now() }));
+
+  function fill(force) {
+    const a = document.activeElement;
+    const p = docs.plan;
+    if (force || a !== $('planText')) $('planText').value = (isObj(p) && typeof p.text === 'string') ? p.text : '';
+    const d = docs['day-' + currentDay];
+    if (force || a !== $('km')) $('km').value = (isObj(d) && typeof d.km === 'string') ? d.km : '';
+    if (force || a !== $('learned')) $('learned').value = (isObj(d) && typeof d.learned === 'string') ? d.learned : '';
+  }
+
+  function paintHeader() {
+    const n = new Date();
+    $('date').textContent = `${n.getMonth() + 1}月${n.getDate()}日　周${WK[n.getDay()]}`;
+    const next = lastDue(n);
+    next.setDate(next.getDate() + 7);
+    $('next').textContent = `每周六 23:30 提醒复盘，打开页面时弹出。下一次：${next.getMonth() + 1}/${next.getDate()} 周六 23:30`;
+  }
+
+  // ---- reminder modal ----
+  function openModal(preview, due) {
+    modalState = { preview, key: iso(due) };
+    $('mEyebrow').textContent = preview ? '预览' : `${due.getMonth() + 1}/${due.getDate()} 周六 23:30`;
+    $('modal').hidden = false;
+    $('mGo').focus();
+  }
+  function closeModal() { $('modal').hidden = true; modalState = null; }
+
+  async function ackReminder(key) {
+    try { await setDoc('meta', { ...(isObj(docs.meta) ? docs.meta : {}), ackKey: key, ackAt: Date.now() }); }
+    catch (e) { flash('没有记住这次提醒，下次打开可能还会弹出。'); }
+  }
+
+  function checkReminder() {
+    if (modalState || authOpen()) return;
+    const due = lastDue(new Date());
+    const key = iso(due);
+    if (dismissed === key) return;
+    if (isObj(docs.meta) && docs.meta.ackKey !== key) openModal(false, due);
+  }
+
+  function initMeta() {
+    if (isObj(docs.meta)) return;
+    // First visit: start counting from the next Saturday, so the page doesn't pop up for a Saturday that already passed.
+    setDoc('meta', { ackKey: iso(lastDue(new Date())), createdAt: Date.now() }).catch(() => {});
+  }
+
+  function scrollTo(id) {
+    $(id).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  // ---- backup ----
+  function exportBackup() {
+    const blob = new Blob([JSON.stringify({ app: 'reflect', version: 1, exportedAt: Date.now(), docs }, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `reflect-backup-${iso(new Date())}.json`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    flash('备份文件已生成，请在下载里找到它。');
+  }
+  async function importBackup(file) {
+    try {
+      const parsed = JSON.parse(await file.text());
+      const src = isObj(parsed) && isObj(parsed.docs) ? parsed.docs : null;
+      if (!src) throw new Error('format');
+      let n = 0;
+      for (const [id, v] of Object.entries(src)) {
+        if (id === 'meta' || !ID_OK.test(id) || !isObj(v)) continue;
+        const mine = docs[id];
+        if (isObj(mine) && (mine.updatedAt || 0) > (v.updatedAt || 0)) continue;
+        docs[id] = v;
+        n++;
+      }
+      writeDocs();
+      fill(true);
+      scheduleSync();
+      flash(`已导入 ${n} 条内容（同一天内容以较新的为准）。`);
+    } catch (e) {
+      flash('这个文件不是有效的备份，没有导入。');
+    }
+  }
+
+  // ---- sync (Supabase: email login + one table, each person only sees their own rows) ----
+  let session = null;
+  let syncing = false, syncAgain = false, syncTimer = 0, syncMsg = '';
+  try {
+    const raw = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+    if (isObj(raw) && raw.access_token && raw.refresh_token && isObj(raw.user)) session = raw;
+  } catch (e) { /* no saved login */ }
+
+  function saveSession(v) {
+    session = v;
+    try { if (v) localStorage.setItem(SESSION_KEY, JSON.stringify(v)); else localStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }
+  }
+
+  async function http(url, opts) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const res = await fetch(url, { ...opts, signal: ctl.signal });
+      let json = null;
+      try { json = await res.json(); } catch (e) { /* empty body */ }
+      return { ok: res.ok, status: res.status, json };
+    } finally { clearTimeout(t); }
+  }
+
+  function toSession(j) {
+    if (!isObj(j) || !j.access_token || !j.refresh_token || !isObj(j.user)) return null;
+    const exp = j.expires_at || (Math.floor(Date.now() / 1000) + (j.expires_in || 3600));
+    return { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: exp, user: { id: j.user.id, email: j.user.email || '' } };
+  }
+
+  function authCall(path, body) {
+    return http(`${SB_URL}/auth/v1/${path}`, {
+      method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+  }
+
+  async function refreshSession() {
+    if (!session) return false;
+    const r = await authCall('token?grant_type=refresh_token', { refresh_token: session.refresh_token });
+    const v = r.ok ? toSession(r.json) : null;
+    if (v) { saveSession(v); return true; }
+    if (r.status === 400 || r.status === 401 || r.status === 403) {
+      saveSession(null);
+      refreshAccountUI();
+      flash('登录已过期，请重新登录。内容仍保存在本机。');
+    }
+    return false;
+  }
+
+  async function rest(method, path, body, prefer) {
+    if (!session) throw new Error('auth');
+    if (session.expires_at - Date.now() / 1000 < 60 && !(await refreshSession())) throw new Error('auth');
+    const go = () => http(`${SB_URL}/rest/v1/${path}`, {
+      method,
+      headers: Object.assign({ apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' }, prefer ? { Prefer: prefer } : {}),
+      body: body ? JSON.stringify(body) : undefined
+    });
+    let r = await go();
+    if (r.status === 401) {
+      if (!(await refreshSession())) throw new Error('auth');
+      r = await go();
+    }
+    if (!r.ok) throw new Error('http-' + r.status);
+    return r.json;
+  }
+
+  // Newer updatedAt wins per entry. For the reminder record, the later acknowledged Saturday wins.
+  function mergeRemote(rows) {
+    const push = [];
+    const seen = new Set();
+    let changed = false;
+    for (const row of rows) {
+      if (!row || !ID_OK.test(row.id) || !isObj(row.data)) continue;
+      seen.add(row.id);
+      const local = docs[row.id];
+      if (row.id === 'meta') {
+        const rk = typeof row.data.ackKey === 'string' ? row.data.ackKey : '';
+        const lk = isObj(local) && typeof local.ackKey === 'string' ? local.ackKey : '';
+        if (rk > lk) { docs.meta = Object.assign({}, row.data); changed = true; }
+        else if (lk > rk) push.push('meta');
+        continue;
+      }
+      const ru = row.data.updatedAt || 0;
+      const lu = isObj(local) ? (local.updatedAt || 0) : -1;
+      if (ru > lu) { docs[row.id] = row.data; changed = true; }
+      else if (lu > ru) push.push(row.id);
+    }
+    for (const id of Object.keys(docs)) {
+      if (ID_OK.test(id) && isObj(docs[id]) && !seen.has(id)) push.push(id);
+    }
+    return { push, changed };
+  }
+
+  function setSync(msg) { syncMsg = msg; refreshAccountUI(); }
+
+  async function syncNow() {
+    if (!session) return;
+    if (syncing) { syncAgain = true; return; }
+    syncing = true;
+    setSync('同步中…');
+    try {
+      const rows = await rest('GET', 'docs?select=id,data');
+      if (!Array.isArray(rows)) throw new Error('shape');
+      const { push, changed } = mergeRemote(rows);
+      if (changed) { writeDocs(); fill(false); checkReminder(); }
+      if (push.length) {
+        const uid = session.user.id;
+        await rest('POST', 'docs?on_conflict=user_id,id',
+          push.map((id) => ({ user_id: uid, id, data: docs[id], updated_at: new Date().toISOString() })),
+          'resolution=merge-duplicates,return=minimal');
+      }
+      const n = new Date();
+      setSync(`已同步 ${pad(n.getHours())}:${pad(n.getMinutes())}`);
+    } catch (e) {
+      setSync(session ? '暂时连不上同步服务，内容仍保存在本机' : '');
+    }
+    syncing = false;
+    if (syncAgain) { syncAgain = false; scheduleSync(); }
+  }
+
+  function scheduleSync() {
+    if (!session) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(syncNow, 1500);
+  }
+
+  function refreshAccountUI() {
+    const on = !!session;
+    $('loginBtn').hidden = on;
+    $('syncBtn').hidden = !on;
+    $('logoutBtn').hidden = !on;
+    $('acctText').textContent = on
+      ? `已登录：${session.user.email}${syncMsg ? ' · ' + syncMsg : ''}`
+      : '内容只保存在这台设备上。登录后，电脑和手机会同步。';
+  }
+
+  function authOpen() { return !$('auth').hidden; }
+  function openAuth() {
+    $('authMsg').textContent = '';
+    $('auth').hidden = false;
+    $('authEmail').focus();
+  }
+  function closeAuth() { $('auth').hidden = true; $('authPass').value = ''; }
+  function setAuthBusy(b) { ['authLogin', 'authSignup', 'authCancel'].forEach((id) => { $(id).disabled = b; }); }
+
+  const AUTH_ERR = {
+    invalid_credentials: '邮箱或密码不对。',
+    user_already_exists: '这个邮箱已经注册过了，请点"登录"。',
+    email_exists: '这个邮箱已经注册过了，请点"登录"。',
+    weak_password: '密码太简单，请换一个更长的。',
+    email_address_invalid: '邮箱格式不对。',
+    validation_failed: '邮箱或密码格式不对。',
+    email_not_confirmed: '这个邮箱还没确认，请先去邮箱点确认链接。',
+    over_email_send_rate_limit: '操作太频繁，请过几分钟再试。',
+    over_request_rate_limit: '操作太频繁，请过几分钟再试。',
+    signup_disabled: '这个服务暂时不允许注册。'
+  };
+
+  async function doAuth(kind) {
+    const email = $('authEmail').value.trim();
+    const password = $('authPass').value;
+    const msg = $('authMsg');
+    if (!email || !password) { msg.textContent = '请填写邮箱和密码。'; return; }
+    if (password.length < 6) { msg.textContent = '密码至少 6 位。'; return; }
+    setAuthBusy(true);
+    msg.textContent = '';
+    try {
+      const r = await authCall(kind === 'signup' ? 'signup' : 'token?grant_type=password', { email, password });
+      const v = r.ok ? toSession(r.json) : null;
+      if (v) {
+        saveSession(v);
+        closeAuth();
+        refreshAccountUI();
+        flash('登录成功，正在同步……');
+        syncNow();
+      } else if (r.ok && kind === 'signup') {
+        msg.textContent = '注册成功。请先去邮箱点确认链接，再回来登录。';
+      } else {
+        const j = isObj(r.json) ? r.json : {};
+        const code = j.error_code || j.code || '';
+        msg.textContent = AUTH_ERR[code] || ('没有成功：' + (j.msg || j.message || j.error_description || ('错误 ' + r.status)));
+      }
+    } catch (e) {
+      msg.textContent = '连不上同步服务，请检查网络后再试。';
+    }
+    setAuthBusy(false);
+  }
+
+  $('loginBtn').addEventListener('click', openAuth);
+  $('authCancel').addEventListener('click', closeAuth);
+  $('authForm').addEventListener('submit', (e) => { e.preventDefault(); doAuth('login'); });
+  $('authSignup').addEventListener('click', () => doAuth('signup'));
+  $('syncBtn').addEventListener('click', syncNow);
+  $('logoutBtn').addEventListener('click', () => {
+    const token = session && session.access_token;
+    if (token) http(`${SB_URL}/auth/v1/logout`, { method: 'POST', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + token } }).catch(() => {});
+    saveSession(null);
+    syncMsg = '';
+    refreshAccountUI();
+    flash('已退出登录，本机内容保留。');
+  });
+  window.addEventListener('online', syncNow);
+  setInterval(() => { if (!document.hidden) syncNow(); }, 120000);
+
+  // ---- events ----
+  $('planText').addEventListener('input', () => planSaver.schedule());
+  $('planText').addEventListener('blur', () => planSaver.flush());
+  ['km', 'learned'].forEach((id) => {
+    $(id).addEventListener('input', () => daySaver.schedule());
+    $(id).addEventListener('blur', () => daySaver.flush());
+  });
+  document.querySelectorAll('.tab').forEach((a) => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    scrollTo(a.dataset.to);
+  }));
+
+  $('preview').addEventListener('click', () => openModal(true, lastDue(new Date())));
+  $('mGo').addEventListener('click', () => {
+    const s = modalState;
+    closeModal();
+    if (s && !s.preview) { dismissed = s.key; ackReminder(s.key); }
+    scrollTo('reflect');
+    $('learned').focus({ preventScroll: true });
+  });
+  $('mLater').addEventListener('click', () => {
+    const s = modalState;
+    closeModal();
+    if (s && !s.preview) dismissed = s.key;
+  });
+  document.addEventListener('keydown', (e) => {
+    const root = authOpen() ? $('auth') : (modalState ? $('modal') : null);
+    if (!root) return;
+    if (e.key === 'Escape') { if (root === $('auth')) closeAuth(); else $('mLater').click(); return; }
+    if (e.key === 'Tab') {
+      const f = [...root.querySelectorAll('button, input')].filter((el) => !el.disabled && !el.hidden);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+  $('export').addEventListener('click', exportBackup);
+  $('importBtn').addEventListener('click', () => $('importFile').click());
+  $('importFile').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (f) importBackup(f);
+  });
+
+  function tick() {
+    const today = iso(new Date());
+    if (today !== currentDay) { daySaver.flush(); currentDay = today; fill(true); }
+    paintHeader();
+    checkReminder();
+  }
+  setInterval(() => { if (!document.hidden) tick(); }, 30000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { planSaver.flush(); daySaver.flush(); } else { tick(); syncNow(); }
+  });
+  window.addEventListener('pagehide', () => { planSaver.flush(); daySaver.flush(); });
+  // Another tab or the installed app wrote something: pick it up.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY) return;
+    docs = loadDocs();
+    fill(false);
+    checkReminder();
+  });
+
+  // ---- start ----
+  try { docs = loadDocs(); } catch (e) { docs = {}; }
+  try { localStorage.setItem(KEY + '-probe', '1'); localStorage.removeItem(KEY + '-probe'); }
+  catch (e) { setNotice('这个浏览器不允许保存内容，写下的东西关掉页面就会丢失。'); }
+  paintHeader();
+  initMeta();
+  fill(true);
+  checkReminder();
+  refreshAccountUI();
+  syncNow();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+  }
+})();
+</script>
+</body>
+</html>

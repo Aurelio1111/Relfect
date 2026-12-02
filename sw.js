@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump CACHE when you change any file, so phones drop the old copy.
-const CACHE = 'reflect-v1';
+const CACHE = 'reflect-v2';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (event) => {
