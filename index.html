@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070D14">
+<meta name="color-scheme" content="dark">
+<title>每日复盘</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* Layout: one dark column. Header with the question and two anchor tabs, then the "what are we building" text card,
+   then Daily Reflection (run distance + what I learned). A modal covers the page when the Saturday 23:30 reminder is due.
+   System fonts only: Google Fonts is slow or blocked on some networks, and the page has to open offline. */
+:root {
+  --bg: #070D14;
+  --surface: #0F1A25;
+  --surface-2: #162532;
+  --line: #213545;
+  --fg: #EAF1F5;
+  --muted: #8CA2B0;
+  --accent: #8FD6DE;
+  --accent-ink: #06222A;
+  --crit: #FF8A80;
+  --scrim: rgba(3, 8, 13, .72);
+  --grid: rgba(143, 214, 222, .045);
+  --glow: rgba(64, 96, 210, .24);
+  --font-body: system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { background-color: var(--bg); }
+body {
+  margin: 0;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(900px 420px at 88% -6%, var(--glow), transparent 70%),
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: auto, 48px 48px, 48px 48px;
+  color: var(--fg);
+  font: 16px/1.6 var(--font-body);
+  padding-top: calc(32px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.page { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 40px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.top { display: flex; flex-direction: column; gap: 10px; }
+.date { margin: 0; color: var(--muted); font-size: 15px; letter-spacing: .02em; }
+h1 { margin: 0; font-size: clamp(30px, 7vw, 46px); font-weight: 800; line-height: 1.15; letter-spacing: -.01em; text-wrap: balance; }
+.tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.tab {
+  display: inline-block; padding: 7px 18px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--muted); text-decoration: none; font-size: 15px;
+}
+.tab:hover { color: var(--fg); border-color: var(--muted); }
+
+.notice { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--surface-2); color: var(--muted); font-size: 14px; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+.card h3 { margin: 0 0 12px; font-size: 18px; }
+textarea, input[type="text"] {
+  width: 100%; font: inherit; font-size: 16px; color: var(--fg);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+}
+textarea { display: block; min-height: 150px; resize: vertical; line-height: 1.65; }
+textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
+
+.sec-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; margin-bottom: 14px; }
+.sec-head h2 { margin: 0; font-size: clamp(26px, 5.5vw, 36px); font-weight: 800; line-height: 1.2; }
+.sec-head h2 em { font-style: normal; color: var(--accent); }
+.status { margin: 0; min-height: 1.4em; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.status.err { color: var(--crit); }
+.status.below { margin-top: 8px; text-align: right; }
+
+.run { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; color: var(--muted); }
+.run input { width: 120px; }
+
+.remind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 16px 0 0; color: var(--muted); font-size: 14px; }
+.link {
+  font: inherit; font-size: 14px; padding: 8px 0; border: 0; background: none; color: var(--accent);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.backup { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 16px; }
+.backup input[type="file"] { display: none; }
+
+.btn {
+  font: inherit; font-weight: 600; min-height: 46px; padding: 10px 24px; border: 0; border-radius: 10px;
+  background: var(--accent); color: var(--accent-ink); cursor: pointer;
+}
+.btn:hover { filter: brightness(1.07); }
+.btn.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+.btn.ghost:hover { border-color: var(--muted); filter: none; }
+
+.scrim {
+  position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: var(--scrim);
+}
+.scrim[hidden] { display: none; }
+.dialog {
+  width: 100%; max-width: 440px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+  padding: 28px 24px 24px; box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
+}
+.eyebrow { margin: 0 0 8px; color: var(--accent); font-size: 13px; font-weight: 600; letter-spacing: .08em; }
+.dialog h2 { margin: 0 0 8px; font-size: 30px; font-weight: 800; line-height: 1.2; }
+.dialog p.body { margin: 0 0 22px; color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .scrim:not([hidden]) { animation: fade .18s ease-out; }
+  .scrim:not([hidden]) .dialog { animation: rise .22s ease-out; }
+  .btn, .tab { transition: background-color .15s, border-color .15s, color .15s; }
+  @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes rise { from { transform: translateY(10px) } to { transform: none } }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <p class="date" id="date"></p>
+    <h1 id="h-plan">我们要构建什么？</h1>
+    <nav class="tabs" aria-label="页面分区">
+      <a class="tab" href="#plan" data-to="plan">计划</a>
+      <a class="tab" href="#reflect" data-to="reflect">每日复盘</a>
+    </nav>
+  </header>
+
+  <p class="notice" id="notice" role="status" hidden></p>
+
+  <section id="plan" aria-labelledby="h-plan">
+    <div class="card">
+      <textarea id="planText" aria-labelledby="h-plan" placeholder="写下我们要构建的东西：目标、想法、下一步……"></textarea>
+    </div>
+    <p class="status below" id="planStatus" aria-live="polite"></p>
+  </section>
+
+  <section id="reflect" aria-labelledby="h-reflect">
+    <div class="sec-head">
+      <h2 id="h-reflect">Daily <em>Reflection</em></h2>
+      <p class="status" id="dayStatus" aria-live="polite"></p>
+    </div>
+    <div class="run">
+      <label for="km">今日跑步</label>
+      <input id="km" type="text" inputmode="decimal" maxlength="6" placeholder="—" autocomplete="off">
+      <span>km</span>
+    </div>
+    <div class="card">
+      <h3 id="h-learned">今日学到了什么</h3>
+      <textarea id="learned" aria-labelledby="h-learned" placeholder="今天真正搞懂的一件事、踩过的坑、或者一句给自己的总结……"></textarea>
+    </div>
+    <p class="remind">
+      <span id="next"></span>
+      <button class="link" type="button" id="preview">预览提醒弹窗</button>
+    </p>
+  </section>
+
+  <div class="backup">
+    <span>内容保存在这台设备上</span>
+    <button class="link" type="button" id="export">导出备份</button>
+    <button class="link" type="button" id="importBtn">导入备份</button>
+    <input type="file" id="importFile" accept="application/json,.json" aria-label="选择备份文件">
+  </div>
+</div>
+
+<div class="scrim" id="modal" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="mTitle" aria-describedby="mText">
+    <p class="eyebrow" id="mEyebrow"></p>
+    <h2 id="mTitle">It's time to reflect</h2>
+    <p class="body" id="mText">这一周的复盘时间到了。花几分钟，写下这周学到了什么。</p>
+    <div class="actions">
+      <button class="btn" type="button" id="mGo">开始复盘</button>
+      <button class="btn ghost" type="button" id="mLater">稍后</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const WK = ['日', '一', '二', '三', '四', '五', '六'];
+  const KEY = 'reflect-docs-v1';
+  const ID_OK = /^(plan|meta|day-\d{4}-\d{2}-\d{2})$/;
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, '0');
+  const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+  // The most recent Saturday 23:30 that is not in the future.
+  function lastDue(now) {
+    const d = new Date(now);
+    d.setHours(23, 30, 0, 0);
+    d.setDate(d.getDate() - ((d.getDay() - 6 + 7) % 7));
+    if (d > now) d.setDate(d.getDate() - 7);
+    return d;
+  }
+
+  let docs = {};
+  let currentDay = iso(new Date());
+  let dismissed = '';
+  let modalState = null;
+  let flashTimer = 0;
+
+  function setNotice(t) { const n = $('notice'); n.textContent = t; n.hidden = !t; }
+  function flash(t) { setNotice(t); clearTimeout(flashTimer); flashTimer = setTimeout(() => setNotice(''), 4500); }
+
+  // ---- storage (this device). To sync across devices later, only these three functions need to change. ----
+  function loadDocs() {
+    try {
+      const v = JSON.parse(localStorage.getItem(KEY) || '{}');
+      return isObj(v) ? v : {};
+    } catch (e) { return {}; }
+  }
+  function writeDocs() {
+    localStorage.setItem(KEY, JSON.stringify(docs));
+  }
+  async function setDoc(id, data) {
+    docs[id] = data;
+    writeDocs();
+  }
+
+  function setStatus(id, state) {
+    const el = $(id);
+    el.classList.toggle('err', state === 'error');
+    if (state === 'error') el.textContent = '没有保存成功，再改一下会重试';
+    else if (state === 'saved') { const n = new Date(); el.textContent = `已保存 ${pad(n.getHours())}:${pad(n.getMinutes())}`; }
+    else el.textContent = '';
+  }
+
+  function makeSaver(statusId, idFn, buildFn) {
+    let timer = 0;
+    async function run() {
+      try {
+        await setDoc(idFn(), buildFn());
+        setStatus(statusId, 'saved');
+      } catch (e) {
+        setStatus(statusId, 'error');
+      }
+    }
+    return {
+      schedule() { clearTimeout(timer); timer = setTimeout(() => { timer = 0; run(); }, 600); },
+      flush() { if (timer) { clearTimeout(timer); timer = 0; run(); } }
+    };
+  }
+
+  const planSaver = makeSaver('planStatus', () => 'plan',
+    () => ({ text: $('planText').value, updatedAt: Date.now() }));
+  const daySaver = makeSaver('dayStatus', () => 'day-' + currentDay,
+    () => ({ day: currentDay, km: $('km').value, learned: $('learned').value, updatedAt: Date.now() }));
+
+  function fill(force) {
+    const a = document.activeElement;
+    const p = docs.plan;
+    if (force || a !== $('planText')) $('planText').value = (isObj(p) && typeof p.text === 'string') ? p.text : '';
+    const d = docs['day-' + currentDay];
+    if (force || a !== $('km')) $('km').value = (isObj(d) && typeof d.km === 'string') ? d.km : '';
+    if (force || a !== $('learned')) $('learned').value = (isObj(d) && typeof d.learned === 'string') ? d.learned : '';
+  }
+
+  function paintHeader() {
+    const n = new Date();
+    $('date').textContent = `${n.getMonth() + 1}月${n.getDate()}日　周${WK[n.getDay()]}`;
+    const next = lastDue(n);
+    next.setDate(next.getDate() + 7);
+    $('next').textContent = `每周六 23:30 提醒复盘，打开页面时弹出。下一次：${next.getMonth() + 1}/${next.getDate()} 周六 23:30`;
+  }
+
+  // ---- reminder modal ----
+  function openModal(preview, due) {
+    modalState = { preview, key: iso(due) };
+    $('mEyebrow').textContent = preview ? '预览' : `${due.getMonth() + 1}/${due.getDate()} 周六 23:30`;
+    $('modal').hidden = false;
+    $('mGo').focus();
+  }
+  function closeModal() { $('modal').hidden = true; modalState = null; }
+
+  async function ackReminder(key) {
+    try { await setDoc('meta', { ...(isObj(docs.meta) ? docs.meta : {}), ackKey: key, ackAt: Date.now() }); }
+    catch (e) { flash('没有记住这次提醒，下次打开可能还会弹出。'); }
+  }
+
+  function checkReminder() {
+    if (modalState) return;
+    const due = lastDue(new Date());
+    const key = iso(due);
+    if (dismissed === key) return;
+    if (isObj(docs.meta) && docs.meta.ackKey !== key) openModal(false, due);
+  }
+
+  function initMeta() {
+    if (isObj(docs.meta)) return;
+    // First visit: start counting from the next Saturday, so the page doesn't pop up for a Saturday that already passed.
+    setDoc('meta', { ackKey: iso(lastDue(new Date())), createdAt: Date.now() }).catch(() => {});
+  }
+
+  function scrollTo(id) {
+    $(id).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  // ---- backup ----
+  function exportBackup() {
+    const blob = new Blob([JSON.stringify({ app: 'reflect', version: 1, exportedAt: Date.now(), docs }, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `reflect-backup-${iso(new Date())}.json`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    flash('备份文件已生成，请在下载里找到它。');
+  }
+  async function importBackup(file) {
+    try {
+      const parsed = JSON.parse(await file.text());
+      const src = isObj(parsed) && isObj(parsed.docs) ? parsed.docs : null;
+      if (!src) throw new Error('format');
+      let n = 0;
+      for (const [id, v] of Object.entries(src)) {
+        if (id === 'meta' || !ID_OK.test(id) || !isObj(v)) continue;
+        const mine = docs[id];
+        if (isObj(mine) && (mine.updatedAt || 0) > (v.updatedAt || 0)) continue;
+        docs[id] = v;
+        n++;
+      }
+      writeDocs();
+      fill(true);
+      flash(`已导入 ${n} 条内容（同一天内容以较新的为准）。`);
+    } catch (e) {
+      flash('这个文件不是有效的备份，没有导入。');
+    }
+  }
+
+  // ---- events ----
+  $('planText').addEventListener('input', () => planSaver.schedule());
+  $('planText').addEventListener('blur', () => planSaver.flush());
+  ['km', 'learned'].forEach((id) => {
+    $(id).addEventListener('input', () => daySaver.schedule());
+    $(id).addEventListener('blur', () => daySaver.flush());
+  });
+  document.querySelectorAll('.tab').forEach((a) => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    scrollTo(a.dataset.to);
+  }));
+
+  $('preview').addEventListener('click', () => openModal(true, lastDue(new Date())));
+  $('mGo').addEventListener('click', () => {
+    const s = modalState;
+    closeModal();
+    if (s && !s.preview) { dismissed = s.key; ackReminder(s.key); }
+    scrollTo('reflect');
+    $('learned').focus({ preventScroll: true });
+  });
+  $('mLater').addEventListener('click', () => {
+    const s = modalState;
+    closeModal();
+    if (s && !s.preview) dismissed = s.key;
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!modalState) return;
+    if (e.key === 'Escape') { $('mLater').click(); return; }
+    if (e.key === 'Tab') {
+      const first = $('mGo'), last = $('mLater');
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+  $('export').addEventListener('click', exportBackup);
+  $('importBtn').addEventListener('click', () => $('importFile').click());
+  $('importFile').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (f) importBackup(f);
+  });
+
+  function tick() {
+    const today = iso(new Date());
+    if (today !== currentDay) { daySaver.flush(); currentDay = today; fill(true); }
+    paintHeader();
+    checkReminder();
+  }
+  setInterval(() => { if (!document.hidden) tick(); }, 30000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { planSaver.flush(); daySaver.flush(); } else tick();
+  });
+  window.addEventListener('pagehide', () => { planSaver.flush(); daySaver.flush(); });
+  // Another tab or the installed app wrote something: pick it up.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY) return;
+    docs = loadDocs();
+    fill(false);
+    checkReminder();
+  });
+
+  // ---- start ----
+  try { docs = loadDocs(); } catch (e) { docs = {}; }
+  try { localStorage.setItem(KEY + '-probe', '1'); localStorage.removeItem(KEY + '-probe'); }
+  catch (e) { setNotice('这个浏览器不允许保存内容，写下的东西关掉页面就会丢失。'); }
+  paintHeader();
+  initMeta();
+  fill(true);
+  checkReminder();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+  }
+})();
+</script>
+</body>
+</html>
