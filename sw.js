@@ -1,6 +1,6 @@
 // Offline cache for the app shell. Bump CACHE when you change any file, so phones drop the old copy.
 const CACHE = 'reflect-v2';
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'poster.jpg', 'whale-bg.mp4'];
+const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -23,7 +23,7 @@ self.addEventListener('fetch', (event) => {
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(req, { ignoreSearch: true });
       const network = fetch(req)
-        .then((res) => { if (res && res.status === 200) cache.put(req, res.clone()).catch(() => {}); return res; })
+        .then((res) => { if (res && res.ok) cache.put(req, res.clone()); return res; })
         .catch(() => null);
       if (cached) { network.catch(() => {}); return cached; }
       const res = await network;
