@@ -196,7 +196,7 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
   <div class="dialog" role="dialog" aria-modal="true">
     <p class="eyebrow">SUPABASE</p>
     <h2>连接你的数据库</h2>
-    <p class="body">在 Supabase 项目的 Settings → API 里复制两个值。只存在这台设备上。</p>
+    <p class="body">可选。想多设备同步/防丢就填，不想用就留空——<b>两个都留空保存 = 纯本机存储</b>。</p>
     <div class="field">
       <label for="cfgUrl">Project URL</label>
       <input type="text" id="cfgUrl" placeholder="https://xxxx.supabase.co" autocomplete="off">
@@ -417,6 +417,17 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
 
   /* ---------------- 保存 ---------------- */
   var saveTimer = 0, saving = false, pending = false;
+  var pendingPush = {};          // 推送失败的日子，联网后自动重试
+
+  async function retryPending() {
+    if (!hasCloud()) return;
+    var days = Object.keys(pendingPush);
+    for (var i = 0; i < days.length; i++) {
+      try { await pushDay(days[i]); delete pendingPush[days[i]]; }
+      catch (e) { return; }
+    }
+    if (days.length) flash("已补传 " + days.length + " 天到云端");
+  }
   function scheduleSave(which) {
     dirty[which] = true;
     clearTimeout(saveTimer);
@@ -434,7 +445,7 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
       setStatus("planStatus", "saved");
       setStatus("dayStatus", "saved");
       setStatus("dayStatus2", "saved");
-      flash("还没连接云端，只存在这台设备上", true);
+      // 纯本机模式：静默保存，不打扰
       return;
     }
     if (saving) { pending = true; return; }
@@ -445,6 +456,7 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
       setStatus("dayStatus", "saved");
       setStatus("dayStatus2", "saved");
     } catch (e) {
+      pendingPush[currentDay] = true;
       setStatus("planStatus", "error", e.message);
       setStatus("dayStatus", "error", e.message);
       setStatus("dayStatus2", "error", e.message);
@@ -627,10 +639,20 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
     });
     $("cfgClose").addEventListener("click", function () { $("cfgSheet").hidden = true; });
     $("cfgSave").addEventListener("click", async function () {
-      cfg.url = $("cfgUrl").value.trim();
-      cfg.key = $("cfgKey").value.trim();
+      var u = $("cfgUrl").value.trim().replace(/\/+$/, "");
+      var k = $("cfgKey").value.trim();
+      if (!u && !k) {                       // 两个都空 = 主动断开云端，回到纯本机
+        cfg.url = ""; cfg.key = "";
+        saveCfg();
+        $("cfgSheet").hidden = true;
+        $("syncInfo").textContent = "本机存储 · 未连接云端";
+        flash("已切换为纯本机存储");
+        return;
+      }
+      if (!/^https?:\/\//.test(u)) u = "https://" + u;   // 没写协议就自动补
+      cfg.url = u;
+      cfg.key = k;
       cfg.user = $("cfgUser").value.trim() || cfg.user;
-      if (!/^https?:\/\//.test(cfg.url)) { flash("Project URL 要以 https:// 开头", true); return; }
       saveCfg();
       $("cfgSheet").hidden = true;
       $("syncInfo").textContent = "已连接云端 · 设备 " + cfg.user;
@@ -673,6 +695,7 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
       }
     });
     window.addEventListener("pagehide", function () { flush(); });
+    window.addEventListener("online", function () { retryPending(); });
     window.addEventListener("storage", function (e) {
       if (e.key !== LOCAL_KEY) return;
       loadLocal(); fillFrom(currentDay);
@@ -698,11 +721,11 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
       $("syncInfo").textContent = "已连接云端 · 设备 " + cfg.user;
       await loadDay(currentDay);
     } else {
-      $("syncInfo").textContent = "未连接云端（只存本机）";
-      setNotice("还没有连接 Supabase：点底部「云端设置」填入 Project URL 和 anon key。", true);
+      $("syncInfo").textContent = "本机存储 · 未连接云端";
     }
     checkReminder();
     setInterval(function () { if (!document.hidden) tick(); }, 30000);
+    setInterval(function () { retryPending(); }, 60000);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
