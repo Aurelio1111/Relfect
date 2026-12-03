@@ -173,6 +173,7 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
     <button class="link" type="button" id="btnConfig">云端设置</button>
     <button class="link" type="button" id="btnExport">导出备份</button>
     <button class="link" type="button" id="btnImport">导入备份</button>
+    <button class="link" type="button" id="btnRefresh">刷到最新版</button>
     <button class="link" type="button" id="bgToggle">动态背景：开</button>
     <input type="file" id="importFile" accept="application/json" hidden>
   </div>
@@ -483,6 +484,11 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
     if (!hasCloud()) { fillFrom(day); return; }
     try {
       var row = await pullDay(day);
+      if (!row && hasCloud() && !pendingPush[day] && docs[day]) {
+        // 云端明确没有这一天（比如被删/被挪走），本地副本也清掉，避免幽灵内容
+        delete docs[day];
+        saveLocal();
+      }
       if (row) {
         var local = docs[day] || {};
         // 云端有就用云端的；本地更新更晚则保留本地
@@ -672,7 +678,7 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
       var due = modalDue;
       $("modal").hidden = true;
       if (due) setAck(iso(due));
-      openDoc(iso(weekStartOf(due || new Date())));
+      openDoc();   // 当前这一周（周六 23:30 时就是刚结束的那一周）
     });
     $("mLater").addEventListener("click", function () {
       $("modal").hidden = true;
@@ -684,6 +690,15 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
     $("importFile").addEventListener("change", function (e) {
       var f = e.target.files && e.target.files[0]; e.target.value = "";
       if (f) importBackup(f);
+    });
+    $("btnRefresh").addEventListener("click", async function () {
+      try {
+        var regs = await navigator.serviceWorker.getRegistrations();
+        for (var i = 0; i < regs.length; i++) { await regs[i].unregister(); }
+        var keys = await caches.keys();
+        for (var j = 0; j < keys.length; j++) { await caches.delete(keys[j]); }
+      } catch (e) {}
+      location.reload();
     });
     $("bgToggle").addEventListener("click", function () { applyBg(!bgOn, true); });
 
@@ -728,7 +743,18 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
     setInterval(function () { retryPending(); }, 60000);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
     if ("serviceWorker" in navigator) {
-      window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (reg) {
+          reg.update().catch(function () {});
+          setInterval(function () { reg.update().catch(function () {}); }, 30 * 60 * 1000);
+        }).catch(function () {});
+      });
+      var reloaded = false;
+      navigator.serviceWorker.addEventListener("controllerchange", function () {
+        if (reloaded) return;
+        reloaded = true;
+        location.reload();     // 新版本接管后自动刷新一次，看到的就是最新
+      });
     }
   }
 
