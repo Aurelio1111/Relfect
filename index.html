@@ -58,7 +58,15 @@ body {
 
 .page { position: relative; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 34px; }
 .top { display: flex; flex-direction: column; gap: 8px; }
+.datebar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .date { margin: 0; color: var(--muted); font-size: 15px; }
+.chip {
+  font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: rgba(15,26,37,.62); color: var(--accent);
+  cursor: pointer; white-space: nowrap;
+}
+.chip:hover { border-color: var(--accent); }
+.chip[hidden] { display: none; }
 h1 { margin: 0; font-size: clamp(28px, 7vw, 42px); font-weight: 800; line-height: 1.15; }
 .tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
 .tab {
@@ -133,7 +141,13 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
 
 <div class="page">
   <header class="top">
-    <p class="date" id="date">—</p>
+    <div class="datebar">
+      <p class="date" id="date">—</p>
+      <div class="datebar-actions">
+        <button class="chip" type="button" id="backToday" hidden>回到今天</button>
+        <button class="chip" type="button" id="nextDay">下一天 ›</button>
+      </div>
+    </div>
     <h1 id="h-plan">我们要构建什么？</h1>
     <nav class="tabs">
       <a class="tab" href="#plan">计划</a>
@@ -388,6 +402,7 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
 
   /* ---------------- 当前这一天 ---------------- */
   var currentDay = logicalDay(new Date());
+  var pinnedDay = null;      // 用户手动切到别的日期后，不再被零点自动跳走
   var dirty = { plan: false, learned: false };
 
   function fillFrom(day) {
@@ -411,9 +426,17 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
   /* ---------------- 渲染 ---------------- */
   function paintHeader() {
     var n = new Date();
-    var ld = logicalDate(n);
-    $("date").textContent = (ld.getMonth() + 1) + "月" + ld.getDate() + "日　" + weekdayCN(ld) +
-      (n.getHours() < DAY_START_HOUR ? "（凌晨 1 点前，仍算这一天）" : "");
+    var today = logicalDay(n);
+    var d = parseISO(currentDay);
+    var base = (d.getMonth() + 1) + "月" + d.getDate() + "日　" + weekdayCN(d);
+    if (currentDay === today) {
+      base += (n.getHours() < DAY_START_HOUR ? "（凌晨 1 点前，仍算这一天）" : "");
+    } else {
+      var diff = Math.round((d - parseISO(today)) / 86400000);
+      base += "（" + (diff > 0 ? "提前写的，第 " + diff + " 天后" : "过去的一天") + "）";
+    }
+    $("date").textContent = base;
+    $("backToday").hidden = (currentDay === today);
   }
 
   /* ---------------- 保存 ---------------- */
@@ -470,6 +493,7 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
   async function switchDay(force) {
     var day = logicalDay(new Date());
     if (!force && day === currentDay) return false;
+
     await flush();
     currentDay = day;
     fillFrom(day);
@@ -478,6 +502,19 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
     setStatus("dayStatus2", "");
     await loadDay(day);
     return true;
+  }
+
+  function isViewingToday() { return currentDay === logicalDay(new Date()); }
+
+  async function gotoDay(day) {
+    await flush();
+    currentDay = day;
+    fillFrom(day);
+    setStatus("planStatus", "");
+    setStatus("dayStatus", "");
+    setStatus("dayStatus2", "");
+    paintHeader();
+    await loadDay(day);
   }
 
   async function loadDay(day) {
@@ -691,6 +728,14 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
       var f = e.target.files && e.target.files[0]; e.target.value = "";
       if (f) importBackup(f);
     });
+    $("nextDay").addEventListener("click", function () {
+      var d = parseISO(currentDay);
+      d.setDate(d.getDate() + 1);
+      pinnedDay = iso(d);
+      gotoDay(iso(d));
+    });
+    $("backToday").addEventListener("click", function () { pinnedDay = null; gotoDay(logicalDay(new Date())); });
+
     $("btnRefresh").addEventListener("click", async function () {
       try {
         var regs = await navigator.serviceWorker.getRegistrations();
@@ -720,7 +765,7 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .75; }
   /* ---------------- 主循环 ---------------- */
   async function tick() {
     paintHeader();
-    if (await switchDay(false)) { /* 已切到新的一天 */ }
+    if (pinnedDay === null) { await switchDay(false); }
     checkReminder();
   }
 

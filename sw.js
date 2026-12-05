@@ -1,6 +1,6 @@
 // Service Worker v14 —— 页面走"网络优先"，静态资源走"缓存优先"
 // 目的：以后改 index.html 不用改版本号、不用删图标重装，重新打开就是新版。
-const CACHE = 'reflect-v15';
+const CACHE = 'reflect-v16';
 const SHELL = ['index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'poster.jpg', 'whale-bg.mp4'];
 
 self.addEventListener('install', (event) => {
